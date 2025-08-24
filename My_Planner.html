@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Planner</title>
+    <!-- Tailwind CSS CDN for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 p-4 font-sans text-gray-800">
+
+    <div id="app" class="mx-auto max-w-4xl rounded-xl bg-white p-6 shadow-xl">
+        <!-- Content will be rendered here by JavaScript -->
+    </div>
+
+    <script>
+        // --- Helper Functions ---
+
+        // Get the first day of the week for a given date (Sunday is 0)
+        function getStartOfWeek(date) {
+            const day = date.getDay();
+            const diff = date.getDate() - day;
+            return new Date(date.getFullYear(), date.getMonth(), diff);
+        }
+
+        // Get the start of the month for a given date
+        function getStartOfMonth(date) {
+            return new Date(date.getFullYear(), date.getMonth(), 1);
+        }
+
+        // Add a number of days to a date
+        function addDays(date, days) {
+            const newDate = new Date(date);
+            newDate.setDate(date.getDate() + days);
+            return newDate;
+        }
+
+        // Add a number of months to a date
+        function addMonths(date, months) {
+            const newDate = new Date(date);
+            newDate.setMonth(date.getMonth() + months);
+            return newDate;
+        }
+        
+        // Subtract a number of months from a date
+        function subMonths(date, months) {
+            const newDate = new Date(date);
+            newDate.setMonth(date.getMonth() - months);
+            return newDate;
+        }
+
+        /**
+         * Formats a date string using specific tokens.
+         * The replacements are handled in a single pass to avoid conflicts.
+         * @param {Date} date The date object to format.
+         * @param {string} formatStr The format string with tokens.
+         * @returns {string} The formatted date string.
+         */
+        function formatDate(date, formatStr) {
+            const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+            const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+            const day = date.getDate();
+            const dayOfWeek = date.getDay();
+
+            const formatMap = {
+                'EEEE': days[dayOfWeek],
+                'E': days[dayOfWeek].substring(0, 3),
+                'MMMM': months[date.getMonth()],
+                'yyyy': date.getFullYear(),
+                'do': day + ((day > 20 || day < 10) ? ({1: 'st', 2: 'nd', 3: 'rd'})[day % 10] || 'th' : 'th'),
+                'd': day,
+            };
+
+            const regex = new RegExp(Object.keys(formatMap).join('|'), 'g');
+            return formatStr.replace(regex, (match) => formatMap[match]);
+        }
+
+        // Check if two dates are the same day
+        function isSameDay(date1, date2) {
+            return date1.getFullYear() === date2.getFullYear() &&
+                   date1.getMonth() === date2.getMonth() &&
+                   date1.getDate() === date2.getDate();
+        }
+        
+        // Check if two dates are in the same month
+        function isSameMonth(date1, date2) {
+            return date1.getFullYear() === date2.getFullYear() &&
+                   date1.getMonth() === date2.getMonth();
+        }
+
+        // Get all days for the calendar view of a month
+        function getMonthlyDays(date) {
+            const startOfMonth = getStartOfMonth(date);
+            const startOfCalendar = getStartOfWeek(startOfMonth);
+            const days = [];
+            let currentDay = startOfCalendar;
+            while (days.length < 42) { // 6 weeks * 7 days
+                days.push(currentDay);
+                currentDay = addDays(currentDay, 1);
+            }
+            return days;
+        }
+
+        // --- State Management ---
+        const state = {
+            currentDate: new Date(),
+            selectedDate: new Date(),
+            tasks: JSON.parse(localStorage.getItem('tasks')) || {},
+            weeklyTasks: JSON.parse(localStorage.getItem('weeklyTasks')) || [],
+            newTaskText: '',
+            newWeeklyTaskText: '',
+            viewMode: 'weekly' // 'weekly', 'monthly', or 'yearly'
+        };
+
+        function saveState() {
+            localStorage.setItem('tasks', JSON.stringify(state.tasks));
+            localStorage.setItem('weeklyTasks', JSON.stringify(state.weeklyTasks));
+        }
+
+        // --- Event Handlers ---
+        function changeView(mode) {
+            state.viewMode = mode;
+            render();
+        }
+
+        function goToPreviousWeek() {
+            state.currentDate = addDays(state.currentDate, -7);
+            state.selectedDate = state.currentDate;
+            render();
+        }
+
+        function goToNextWeek() {
+            state.currentDate = addDays(state.currentDate, 7);
+            state.selectedDate = state.currentDate;
+            render();
+        }
+        
+        function goToPreviousMonth() {
+            state.currentDate = subMonths(state.currentDate, 1);
+            state.selectedDate = state.currentDate;
+            render();
+        }
+        
+        function goToNextMonth() {
+            state.currentDate = addMonths(state.currentDate, 1);
+            state.selectedDate = state.currentDate;
+            render();
+        }
+
+        function goToPreviousYear() {
+            state.currentDate = addDays(state.currentDate, -365);
+            state.selectedDate = state.currentDate;
+            render();
+        }
+        
+        function goToNextYear() {
+            state.currentDate = addDays(state.currentDate, 365);
+            state.selectedDate = state.currentDate;
+            render();
+        }
+
+        function handleDayClick(day) {
+            state.selectedDate = day;
+            state.currentDate = day;
+            render();
+        }
+        
+        function handleMonthlyDayClick(day) {
+            state.selectedDate = day;
+            state.currentDate = day;
+            state.viewMode = 'weekly';
+            render();
+        }
+        
+        function handleMonthClick(month) {
+            state.currentDate = month;
+            state.selectedDate = month;
+            state.viewMode = 'weekly';
+            render();
+        }
+        
+        function handleAddTask() {
+            if (state.newTaskText.trim() === '') return;
+            const dateKey = formatDate(state.selectedDate, 'yyyy-MM-dd');
+            if (!state.tasks[dateKey]) {
+                state.tasks[dateKey] = [];
+            }
+            state.tasks[dateKey].push({ id: Date.now(), text: state.newTaskText, completed: false });
+            state.newTaskText = '';
+            saveState();
+            render();
+        }
+
+        function handleAddWeeklyTask() {
+            if (state.newWeeklyTaskText.trim() === '') return;
+            state.weeklyTasks.push({ id: Date.now(), text: state.newWeeklyTaskText, completed: false });
+            state.newWeeklyTaskText = '';
+            saveState();
+            render();
+        }
+
+        function handleToggleTask(taskId) {
+            const dateKey = formatDate(state.selectedDate, 'yyyy-MM-dd');
+            state.tasks[dateKey] = state.tasks[dateKey].map(task =>
+                task.id === taskId ? { ...task, completed: !task.completed } : task
+            );
+            saveState();
+            render();
+        }
+
+        function handleToggleWeeklyTask(taskId) {
+            state.weeklyTasks = state.weeklyTasks.map(task =>
+                task.id === taskId ? { ...task, completed: !task.completed } : task
+            );
+            saveState();
+            render();
+        }
+        
+        function handleDeleteTask(taskId) {
+            const dateKey = formatDate(state.selectedDate, 'yyyy-MM-dd');
+            state.tasks[dateKey] = state.tasks[dateKey].filter(task => task.id !== taskId);
+            saveState();
+            render();
+        }
+        
+        function handleDeleteWeeklyTask(taskId) {
+            state.weeklyTasks = state.weeklyTasks.filter(task => task.id !== taskId);
+            saveState();
+            render();
+        }
+
+        /**
+         * Exports the planner data (daily and weekly tasks) to a CSV file.
+         * The CSV format includes a type, date, task, and completion status.
+         */
+        function exportToCsv() {
+            const rows = [];
+            
+            // Add header row for the CSV file
+            rows.push(['type', 'date', 'task', 'completed']);
+
+            // Format weekly tasks for the CSV
+            state.weeklyTasks.forEach(task => {
+                // Weekly tasks don't have a specific date, so we use a placeholder.
+                rows.push(['weekly', '', `"${task.text.replace(/"/g, '""')}"`, task.completed]);
+            });
+
+            // Format daily tasks for the CSV
+            for (const dateKey in state.tasks) {
+                if (state.tasks.hasOwnProperty(dateKey)) {
+                    state.tasks[dateKey].forEach(task => {
+                        rows.push(['daily', dateKey, `"${task.text.replace(/"/g, '""')}"`, task.completed]);
+                    });
+                }
+            }
+
+            // Join the rows and columns to create the final CSV string
+            const csvContent = "data:text/csv;charset=utf-8," + rows.map(e => e.join(",")).join("\n");
+
+            // Create a temporary link element to trigger the download
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", "planner_data.csv");
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        /**
+         * Imports data from a selected CSV file, overwriting the current planner data.
+         * It parses the CSV and updates both local storage and the UI.
+         * @param {Event} event The file selection event.
+         */
+        function importFromCsv(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const csvContent = e.target.result;
+                const lines = csvContent.split('\n');
+
+                const newTasks = {};
+                const newWeeklyTasks = [];
+                
+                // Skip the header row
+                for (let i = 1; i < lines.length; i++) {
+                    const line = lines[i].trim();
+                    if (line === '') continue;
+
+                    // Use a simple split by comma, careful with commas in task text
+                    // A more robust solution would be a dedicated CSV parser library.
+                    const parts = line.split(',');
+                    const type = parts[0].trim();
+                    const date = parts[1].trim();
+                    const taskText = parts[2].replace(/^"|"$/g, '').replace(/""/g, '"').trim();
+                    const completed = parts[3].trim() === 'true';
+
+                    const newTask = { id: Date.now() + i, text: taskText, completed: completed };
+                    
+                    if (type === 'weekly') {
+                        newWeeklyTasks.push(newTask);
+                    } else if (type === 'daily' && date) {
+                        if (!newTasks[date]) {
+                            newTasks[date] = [];
+                        }
+                        newTasks[date].push(newTask);
+                    }
+                }
+
+                // Overwrite the current state with the imported data
+                state.tasks = newTasks;
+                state.weeklyTasks = newWeeklyTasks;
+                
+                // Save and render the changes
+                saveState();
+                render();
+            };
+            reader.readAsText(file);
+        }
+
+        // --- Rendering Functions ---
+
+        function render() {
+            const app = document.getElementById('app');
+            let content = '';
+            
+            // Build the main content based on the view mode
+            if (state.viewMode === 'weekly') {
+                const weekDays = [];
+                for (let i = 0; i < 7; i++) {
+                    weekDays.push(addDays(getStartOfWeek(state.currentDate), i));
+                }
+
+                // Weekly Tasks Section HTML
+                const weeklyTaskListHTML = state.weeklyTasks.length > 0 ? state.weeklyTasks.map(task => `
+                    <li class="flex items-center justify-between p-4 rounded-lg shadow-sm transition-all ${task.completed ? 'bg-gray-100' : 'bg-white'}">
+                        <div class="flex items-center space-x-3">
+                            <input type="checkbox" ${task.completed ? 'checked' : ''} onclick="handleToggleWeeklyTask(${task.id})" class="form-checkbox h-5 w-5 text-pink-600 rounded-md focus:ring-pink-500 cursor-pointer" />
+                            <span class="text-left text-lg ${task.completed ? 'line-through text-gray-400' : 'text-gray-700'}">${task.text}</span>
+                        </div>
+                        <button onclick="handleDeleteWeeklyTask(${task.id})" class="p-2 text-gray-400 hover:text-red-500 transition-colors">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </li>
+                `).join('') : '<li class="text-gray-400 text-lg py-8">No weekly tasks. Time to get organized!</li>';
+
+                // Daily Tasks Section HTML
+                const dateKey = formatDate(state.selectedDate, 'yyyy-MM-dd');
+                const dailyTasks = state.tasks[dateKey] || [];
+                const dailyTaskListHTML = dailyTasks.length > 0 ? dailyTasks.map(task => `
+                    <li class="flex items-center justify-between p-4 rounded-lg shadow-sm transition-all ${task.completed ? 'bg-gray-100' : 'bg-white'}">
+                        <div class="flex items-center space-x-3">
+                            <input type="checkbox" ${task.completed ? 'checked' : ''} onclick="handleToggleTask(${task.id})" class="form-checkbox h-5 w-5 text-indigo-600 rounded-md focus:ring-indigo-500 cursor-pointer" />
+                            <span class="text-left text-lg ${task.completed ? 'line-through text-gray-400' : 'text-gray-700'}">${task.text}</span>
+                        </div>
+                        <button onclick="handleDeleteTask(${task.id})" class="p-2 text-gray-400 hover:text-red-500 transition-colors">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </li>
+                `).join('') : '<li class="text-gray-400 text-lg py-8">No tasks for this day. Enjoy your free time!</li>';
+
+                content = `
+                    <!-- Weekly View and Daily Tasks -->
+                    <div class="flex items-center justify-between mb-8">
+                        <button onclick="goToPreviousWeek()" class="p-2 rounded-full bg-gray-200 hover:bg-gray-300 transition-colors">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                            </svg>
+                        </button>
+                        <div class="flex-1 grid grid-cols-7 gap-2 text-center">
+                            ${weekDays.map((day) => `
+                                <div onclick="handleDayClick(new Date('${day.toISOString()}'))" class="flex flex-col items-center p-2 rounded-lg cursor-pointer transition-transform transform hover:scale-105 ${isSameDay(day, state.selectedDate) ? 'bg-indigo-600 text-white shadow-lg' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}">
+                                    <span class="text-sm font-semibold">${formatDate(day, 'E')}</span>
+                                    <span class="text-xl font-bold">${formatDate(day, 'do')}</span>
+                                </div>
+                            `).join('')}
+                        </div>
+                        <button onclick="goToNextWeek()" class="p-2 rounded-full bg-gray-200 hover:bg-gray-300 transition-colors">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                            </svg>
+                        </button>
+                    </div>
+                    <hr class="mb-8 border-gray-200" />
+                    <!-- Weekly Tasks Section -->
+                    <div class="mb-8 text-center">
+                        <h2 class="text-2xl font-bold mb-4 text-pink-500">Weekly Tasks</h2>
+                        <div class="mb-4">
+                            <input id="weekly-task-input" type="text" onkeydown="if(event.key === 'Enter') handleAddWeeklyTask()" placeholder="Add a new weekly task..." class="w-full md:w-3/4 p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-pink-500 transition-shadow" />
+                            <button onclick="handleAddWeeklyTask()" class="mt-2 md:mt-0 md:ml-2 p-3 w-full md:w-auto bg-pink-500 text-white rounded-lg hover:bg-pink-600 transition-colors font-semibold shadow-md">Add Task</button>
+                        </div>
+                        <ul id="weekly-task-list" class="space-y-3">${weeklyTaskListHTML}</ul>
+                    </div>
+                    <hr class="mb-8 border-gray-200" />
+                    <!-- Daily View -->
+                    <div class="text-center">
+                        <h2 id="daily-heading" class="text-2xl font-bold mb-4 text-indigo-500">${formatDate(state.selectedDate, 'EEEE, MMMM do')}</h2>
+                        <div class="mb-4">
+                            <input id="daily-task-input" type="text" onkeydown="if(event.key === 'Enter') handleAddTask()" placeholder="Add a new task..." class="w-full md:w-3/4 p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-shadow" />
+                            <button onclick="handleAddTask()" class="mt-2 md:mt-0 md:ml-2 p-3 w-full md:w-auto bg-indigo-500 text-white rounded-lg hover:bg-indigo-600 transition-colors font-semibold shadow-md">Add Task</button>
+                        </div>
+                        <ul id="daily-task-list" class="space-y-3">${dailyTaskListHTML}</ul>
+                    </div>
+                `;
+            } else if (state.viewMode === 'monthly') {
+                const monthlyDays = getMonthlyDays(state.currentDate);
+                content = `
+                    <!-- Monthly View -->
+                    <div class="text-center">
+                        <div class="flex items-center justify-between mb-4">
+                            <button onclick="goToPreviousMonth()" class="p-2 rounded-full bg-gray-200 hover:bg-gray-300 transition-colors">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                                </svg>
+                            </button>
+                            <h2 class="text-2xl font-bold text-gray-700">${formatDate(state.currentDate, 'MMMM yyyy')}</h2>
+                            <button onclick="goToNextMonth()" class="p-2 rounded-full bg-gray-200 hover:bg-gray-300 transition-colors">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                                </svg>
+                            </button>
+                        </div>
+                        <div class="grid grid-cols-7 text-center font-semibold text-gray-500 mb-2">
+                            <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+                        </div>
+                        <div class="grid grid-cols-7 gap-2">
+                            ${monthlyDays.map(day => `
+                                <div onclick="handleMonthlyDayClick(new Date('${day.toISOString()}'))" class="p-2 rounded-lg cursor-pointer transition-transform transform hover:scale-105 ${isSameMonth(day, state.currentDate) ? 'text-gray-700 hover:bg-gray-200' : 'text-gray-400'} ${isSameDay(day, state.selectedDate) ? '!bg-indigo-600 !text-white shadow-lg' : ''}">
+                                    <span class="text-lg">${day.getDate()}</span>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            } else if (state.viewMode === 'yearly') {
+                const currentYear = state.currentDate.getFullYear();
+                const monthList = [];
+                for (let i = 0; i < 12; i++) {
+                    monthList.push(new Date(currentYear, i, 1));
+                }
+                content = `
+                    <!-- Yearly View -->
+                    <div class="text-center">
+                        <div class="flex items-center justify-between mb-8">
+                            <button onclick="goToPreviousYear()" class="p-2 rounded-full bg-gray-200 hover:bg-gray-300 transition-colors">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                                </svg>
+                            </button>
+                            <h2 class="text-3xl font-bold text-gray-700">${currentYear}</h2>
+                            <button onclick="goToNextYear()" class="p-2 rounded-full bg-gray-200 hover:bg-gray-300 transition-colors">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                                </svg>
+                            </button>
+                        </div>
+                        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                            ${monthList.map(month => `
+                                <div onclick="handleMonthClick(new Date('${month.toISOString()}'))" class="p-4 rounded-lg cursor-pointer transition-transform transform hover:scale-105 ${isSameMonth(month, state.currentDate) ? 'bg-indigo-600 text-white shadow-lg' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}">
+                                    <span class="text-lg font-semibold">${formatDate(month, 'MMMM')}</span>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Generate the entire HTML structure in one go to avoid timing issues
+            app.innerHTML = `
+                <h1 class="text-3xl font-extrabold text-center mb-6 text-indigo-600">My Planner</h1>
+                <div class="flex justify-center mb-6 space-x-4 flex-wrap">
+                    <button onclick="changeView('weekly')" class="px-4 py-2 rounded-full font-semibold transition-colors m-1 ${state.viewMode === 'weekly' ? 'bg-indigo-600 text-white shadow-lg' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'}">Weekly View</button>
+                    <button onclick="changeView('monthly')" class="px-4 py-2 rounded-full font-semibold transition-colors m-1 ${state.viewMode === 'monthly' ? 'bg-indigo-600 text-white shadow-lg' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'}">Monthly View</button>
+                    <button onclick="changeView('yearly')" class="px-4 py-2 rounded-full font-semibold transition-colors m-1 ${state.viewMode === 'yearly' ? 'bg-indigo-600 text-white shadow-lg' : 'bg-gray-200 text-gray-700 hover:bg-gray-300'}">Year View</button>
+                </div>
+                <div class="flex justify-center mb-6 space-x-4 flex-wrap">
+                    <button onclick="exportToCsv()" class="px-4 py-2 rounded-full font-semibold bg-green-500 text-white hover:bg-green-600 transition-colors shadow-lg">Export to CSV</button>
+                    <label for="import-csv" class="px-4 py-2 rounded-full font-semibold bg-orange-500 text-white hover:bg-orange-600 transition-colors shadow-lg cursor-pointer">
+                        Import from CSV
+                        <input type="file" id="import-csv" onchange="importFromCsv(event)" class="hidden" accept=".csv" />
+                    </label>
+                </div>
+                <div id="main-content">${content}</div>
+            `;
+            // Re-attach input listeners since the HTML was re-rendered
+            attachInputListeners();
+        }
+
+        function attachInputListeners() {
+            const dailyInput = document.getElementById('daily-task-input');
+            const weeklyInput = document.getElementById('weekly-task-input');
+
+            if (dailyInput) {
+                dailyInput.oninput = (e) => {
+                    state.newTaskText = e.target.value;
+                };
+            }
+            if (weeklyInput) {
+                weeklyInput.oninput = (e) => {
+                    state.newWeeklyTaskText = e.target.value;
+                };
+            }
+        }
+        
+        // Initial render on page load
+        document.addEventListener('DOMContentLoaded', render);
+    </script>
+</body>
+</html>
